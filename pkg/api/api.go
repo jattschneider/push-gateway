@@ -4,7 +4,6 @@ import (
 	"context"
 	"io/ioutil"
 	"net/http"
-	"os"
 
 	"go.uber.org/fx"
 	"go.uber.org/zap"
@@ -90,7 +89,7 @@ func NewNATS(lc fx.Lifecycle, logger *zap.Logger) *nats.Conn {
 // Routes mounts our HTTP handler on the mux.
 func Routes(mux *mux.Router, logger *zap.Logger, publisher message.Publisher) {
 	mux.Use(CORS())
-	mux.Handle("/api/v1/messages/{subject}", Logging(PushHandler(logger, publisher))).Methods(http.MethodPost)
+	mux.Handle("/api/v1/messages/{subject}", Logging(logger, PushHandler(logger, publisher))).Methods(http.MethodPost)
 }
 
 // Run bootstraps server's API
@@ -116,8 +115,8 @@ func CORS() func(http.Handler) http.Handler {
 	)
 }
 
-func Logging(h http.Handler) http.Handler {
-	return handlers.CombinedLoggingHandler(os.Stdout, h)
+func Logging(logger *zap.Logger, h http.Handler) http.Handler {
+	return loggingHandler{logger, h}
 }
 
 func PushHandler(logger *zap.Logger, publisher message.Publisher) http.Handler {
@@ -137,6 +136,20 @@ func PushHandler(logger *zap.Logger, publisher message.Publisher) http.Handler {
 			logger.Error(err.Error())
 		}
 	})
+}
+
+type loggingHandler struct {
+	logger  *zap.Logger
+	handler http.Handler
+}
+
+func (h loggingHandler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	h.handler.ServeHTTP(w, req)
+	method := req.Method
+	url := *req.URL
+	referer := req.Referer()
+	agent := req.UserAgent()
+	h.logger.Info("Got Request", zap.String("method", method), zap.String("url", url.String()), zap.String("agent", agent), zap.String("referer", referer))
 }
 
 // func  (s *Server) SubscribeNats() {
