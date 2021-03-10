@@ -123,17 +123,24 @@ func PushHandler(logger *zap.Logger, publisher message.Publisher) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		logger.Info("Got a Push Message Request.")
 		vars := mux.Vars(r)
-		subject := vars["subject"]
+		subject, ok := vars["subject"]
+
+		if !ok || len(subject) == 0 {
+			logger.Info("Missing subject.")
+			w.WriteHeader(http.StatusBadRequest)
+		}
 
 		data, err := ioutil.ReadAll(r.Body)
 		if err != nil {
 			logger.Error(err.Error())
+			w.WriteHeader(http.StatusInternalServerError)
 		}
 
 		logger.Info("Pushing message", zap.String("subject", subject), zap.ByteString("data", data))
 
 		if err := publisher.Publish(subject, data); err != nil {
 			logger.Error(err.Error())
+			w.WriteHeader(http.StatusInternalServerError)
 		}
 	})
 }
